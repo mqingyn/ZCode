@@ -9,10 +9,21 @@
 // 实测陈旧 3 天，任何 agent CLI 侧改动在 dev 里静默不生效，排查时会把「改动没生效」
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
 import { stageCredentialKeyring } from "../../../scripts/stage-credential-keyring.mjs";
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { chmod, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { downloadPrebuiltArchive } from "../../../scripts/prebuilt-binary-download.mjs";
+import { extractPrebuiltArchive } from "../../../scripts/prebuilt-binary-extract.mjs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { chmod, cp, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/zcode-cli/packages/cli/dist/zcode.cjs";
@@ -156,5 +167,131 @@ export async function stageAgentTuiRuntime({ repoRoot, platformKey, log = consol
     log(`[stage:tui] ${manifest.files.length} TUI runtime files staged into glm/node_modules`);
   } finally {
     await rm(stagingDirectory, { recursive: true, force: true });
+  }
+}
+
+// ============================================================
+// Onyx 个人构建：随包独立 Node 与 glm/onyx 启动脚本（规格「Onyx desktop CLI runtime」）。
+// Electron 自带 Node 受 V8 memory cage 限制，unsafe-pointer 的
+// napi_create_external_arraybuffer 在其下失败（Failed to create external ArrayBuffer），
+// TUI 终端渲染原生依赖必须跑在独立 Node 进程上；版本与 mise.toml 对齐，下载按固定
+// SHA-256 校验后才解包，只保留 node 可执行文件与许可证。只在 BUNDLED_NODE_ARCHIVES
+// 登记的平台启用；其他平台跳过暂存、不生成启动脚本。
+// ============================================================
+
+export const BUNDLED_NODE_VERSION = "24.14.0";
+// 与 packages/zcode-server-cli/src/packaging/nodeDistMirror.ts 的默认值同一约定
+// （ZCODE_NODE_DIST_MIRROR 覆盖）；macOS CI runner 连不上 nodejs.org，默认走镜像。
+export const DEFAULT_NODE_DIST_BASE = "https://cdn.npmmirror.com/binaries/node";
+export function resolveNodeDistBase(env = process.env) {
+  const mirror = env.ZCODE_NODE_DIST_MIRROR?.trim();
+  return (mirror || DEFAULT_NODE_DIST_BASE).replace(/\/+$/u, "");
+}
+export const BUNDLED_NODE_ARCHIVES = {
+  "darwin-arm64": {
+    fileName: "node-v24.14.0-darwin-arm64.tar.gz",
+    sha256: "a1a54f46a750d2523d628d924aab61758a51c9dad3e0238beb14141be9615dd3",
+  },
+};
+export function bundledNodeArchiveFor(platformKey) {
+  return BUNDLED_NODE_ARCHIVES[platformKey] ?? null;
+}
+
+/** glm/onyx：按自身位置解析随包 Node 与 zcode.cjs，应用被移动后仍有效。 */
+export const ONYX_LAUNCHER_RELATIVE = "onyx";
+export function renderOnyxLauncherScript() {
+  return [
+    "#!/bin/sh",
+    "# Onyx 个人构建：用随包独立 Node 启动包内 CLI/TUI。",
+    "# Electron 自带 Node 受 V8 memory cage 限制，unsafe-pointer 的",
+    "# napi_create_external_arraybuffer 在其下失败；TUI 原生依赖须独立 Node 进程。",
+    'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+    'NODE="$DIR/node-runtime/bin/node"',
+    'CLI="$DIR/zcode.cjs"',
+    'CONFIG="$DIR/../config/provider/zcode-builtin.json"',
+    "if [ -f \"$CONFIG\" ]; then",
+    '  ZCODE_BUILTIN_PROVIDER_CONFIG_FILE="$CONFIG"',
+    "  export ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+    "fi",
+    'exec "$NODE" "$CLI" "$@"',
+    "",
+  ].join("\n");
+}
+
+async function sha256Hex(filePath) {
+  try {
+    return createHash("sha256")
+      .update(await readFile(filePath))
+      .digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+async function ensureVerifiedNodeTarball({ cacheDir, entry, download }) {
+  const tarballPath = join(cacheDir, entry.fileName);
+  if ((await sha256Hex(tarballPath)) === entry.sha256) return tarballPath;
+  await mkdir(cacheDir, { recursive: true });
+  const temporaryPath = `${tarballPath}.tmp-${process.pid}`;
+  try {
+    await download(
+      `${resolveNodeDistBase()}/v${BUNDLED_NODE_VERSION}/${entry.fileName}`,
+      temporaryPath,
+    );
+    const digest = await sha256Hex(temporaryPath);
+    if (digest !== entry.sha256) {
+      throw new Error(
+        `[stage:node] sha256 mismatch for ${entry.fileName}: expected ${entry.sha256}, got ${digest}`,
+      );
+    }
+    await rename(temporaryPath, tarballPath);
+    return tarballPath;
+  } finally {
+    await rm(temporaryPath, { force: true });
+  }
+}
+
+/**
+ * 暂存随包 Node 与启动脚本：`glm/node-runtime/bin/node` + `glm/node-runtime/LICENSE` + `glm/onyx`。
+ * 平台未登记时返回 null（不生成启动脚本）。download / extract 可注入，测试无需网络。
+ */
+export async function stageAgentNodeRuntime({
+  repoRoot,
+  platformKey,
+  cacheDir,
+  log = console.log,
+  download = downloadPrebuiltArchive,
+  extract = extractPrebuiltArchive,
+}) {
+  const entry = bundledNodeArchiveFor(platformKey);
+  const { glmDir } = resolveAgentBundlePaths({ repoRoot, platformKey });
+  if (!entry) {
+    log(`[stage:node] ${platformKey} not in BUNDLED_NODE_ARCHIVES, skip bundled Node`);
+    return null;
+  }
+  const tarballPath = await ensureVerifiedNodeTarball({ cacheDir, entry, download });
+  const workDir = await mkdtemp(resolve(tmpdir(), "onyx-node-dist-"));
+  try {
+    extract({ archivePath: tarballPath, archiveExt: "tar.gz", extractDir: workDir, cwd: workDir });
+    const packageRoot = join(workDir, entry.fileName.replace(/\.tar\.gz$/, ""));
+    const stagedNodeBinary = join(packageRoot, "bin", "node");
+    if (!existsSync(stagedNodeBinary)) {
+      throw new Error(`[stage:node] node binary missing in extracted archive: ${stagedNodeBinary}`);
+    }
+    const targetNodeBin = join(glmDir, "node-runtime", "bin", "node");
+    mkdirSync(dirname(targetNodeBin), { recursive: true });
+    copyFileSync(stagedNodeBinary, targetNodeBin);
+    chmodSync(targetNodeBin, 0o755);
+    const license = join(packageRoot, "LICENSE");
+    if (existsSync(license)) copyFileSync(license, join(glmDir, "node-runtime", "LICENSE"));
+    const launcherPath = join(glmDir, ONYX_LAUNCHER_RELATIVE);
+    writeFileSync(launcherPath, renderOnyxLauncherScript(), "utf8");
+    chmodSync(launcherPath, 0o755);
+    log(
+      `[stage:node] bundled Node v${BUNDLED_NODE_VERSION} (${platformKey}) + onyx launcher staged`,
+    );
+    return { nodeBinPath: targetNodeBin, launcherPath };
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
   }
 }

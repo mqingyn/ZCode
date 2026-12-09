@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- Electron Builder config keeps related packaging hooks together so build order stays explicit. */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -757,10 +757,20 @@ export default {
     await stageElectronNotices(extractedLicenseRoot, resources, framework.version);
   },
   afterPack: async (context) => {
+    // Onyx 个人构建的资源根：mac 在 <Product>.app/Contents/Resources，win/linux 在 appOutDir/resources。
+    const packagedResourcesRoot =
+      context.electronPlatformName === "darwin"
+        ? join(
+            context.appOutDir,
+            `${desktopProductIdentity.productName}.app`,
+            "Contents",
+            "Resources",
+          )
+        : join(context.appOutDir, "resources");
     // Onyx 个人构建：extraResources 会忽略被复制目录顶层的 node_modules（filter 无法覆盖该内置忽略），
     // 在 afterPack 直接把 staged 的 glm/node_modules（TUI 运行时）拷进产物——afterPack 位于
     // zip/DMG 出包之前，产物必然包含；TUI 入口缺失即中止，不产出启动即报错的安装包。
-    // 见 stage-agent-bundle.mjs 的 stageAgentTuiRuntime。mac 与 win/linux 的资源根布局不同，分别解析。
+    // 见 stage-agent-bundle.mjs 的 stageAgentTuiRuntime。
     runTimedSync("afterPack:install-glm-tui-node-modules", () => {
       const stagedNodeModules = resolve(
         desktopPackageRoot,
@@ -769,16 +779,7 @@ export default {
       if (!existsSync(stagedNodeModules)) {
         throw new Error(`[afterPack] glm/node_modules (TUI runtime) missing: ${stagedNodeModules}`);
       }
-      const resourcesRoot =
-        context.electronPlatformName === "darwin"
-          ? join(
-              context.appOutDir,
-              `${desktopProductIdentity.productName}.app`,
-              "Contents",
-              "Resources",
-            )
-          : join(context.appOutDir, "resources");
-      const targetNodeModules = join(resourcesRoot, "glm", "node_modules");
+      const targetNodeModules = join(packagedResourcesRoot, "glm", "node_modules");
       rmSync(targetNodeModules, { force: true, recursive: true });
       cpSync(stagedNodeModules, targetNodeModules, { recursive: true });
       const tuiEntry = join(targetNodeModules, ...AGENT_TUI_ENTRY_RELATIVE.split("/"));
@@ -786,6 +787,36 @@ export default {
         throw new Error(`[afterPack] TUI entry missing in packaged app: ${tuiEntry}`);
       }
       console.log(`[afterPack] glm/node_modules (TUI runtime) installed -> ${targetNodeModules}`);
+    });
+    // Onyx 个人构建：随包 Node 与 glm/onyx 启动脚本显式拷贝并设执行权限（extraResources 的
+    // 模式不担保）；BUNDLED_NODE_ARCHIVES 未登记的平台两者都不 stage，跳过不报错。
+    // 见 stage-agent-bundle.mjs 的 stageAgentNodeRuntime。
+    runTimedSync("afterPack:install-glm-node-runtime", () => {
+      const stagedGlm = resolve(desktopPackageRoot, `bundled-agents/${targetPlatform.key}/glm`);
+      const stagedNodeBin = join(stagedGlm, "node-runtime", "bin", "node");
+      const stagedLauncher = join(stagedGlm, "onyx");
+      if (!existsSync(stagedNodeBin) && !existsSync(stagedLauncher)) {
+        console.log(`[afterPack] no bundled Node staged for ${targetPlatform.key}, skip`);
+        return;
+      }
+      if (!existsSync(stagedNodeBin) || !existsSync(stagedLauncher)) {
+        throw new Error(
+          `[afterPack] bundled Node / launcher incomplete for ${targetPlatform.key}: node=${existsSync(stagedNodeBin)} launcher=${existsSync(stagedLauncher)}`,
+        );
+      }
+      const targetNodeBin = join(packagedResourcesRoot, "glm", "node-runtime", "bin", "node");
+      const targetLauncher = join(packagedResourcesRoot, "glm", "onyx");
+      mkdirSync(dirname(targetNodeBin), { recursive: true });
+      copyFileSync(stagedNodeBin, targetNodeBin);
+      chmodSync(targetNodeBin, 0o755);
+      copyFileSync(stagedLauncher, targetLauncher);
+      chmodSync(targetLauncher, 0o755);
+      if (!existsSync(targetNodeBin) || !existsSync(targetLauncher)) {
+        throw new Error("[afterPack] bundled Node / launcher missing in packaged app");
+      }
+      console.log(
+        `[afterPack] glm node-runtime + onyx launcher installed (${targetPlatform.key})`,
+      );
     });
     const actualWindowsTarget =
       context.electronPlatformName === "win32"
@@ -1079,7 +1110,9 @@ export default {
     // electron-builder 若再次签名嵌套 Helper 会改变 CDHash，使最终用户包中的 staple 失效。
     signIgnore: [
       "[/\\\\]Contents[/\\\\]Resources[/\\\\]cua-helper([/\\\\]|$)",
-      "[/\\\\]Contents[/\\\\]Resources[/\\\\]glm([/\\\\]|$)",
+      // Onyx 个人构建：glm 不再整目录跳过——node_modules（TUI 原生库）与 node-runtime（随包 Node）
+      // 在启用签名时随主 app 一起签；glm 其余（zcode.cjs、插件资源、随包 npm）纯 JS，继续跳过。
+      "[/\\\\]Contents[/\\\\]Resources[/\\\\]glm[/\\\\](?!node_modules([/\\\\]|$)|node-runtime([/\\\\]|$))",
       "[/\\\\]Contents[/\\\\]Resources[/\\\\]tools([/\\\\]|$)",
     ],
   },

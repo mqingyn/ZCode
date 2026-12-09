@@ -17,7 +17,11 @@ import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../../../scripts/spawn-command.mjs";
-import { stageAgentBundle, stageAgentTuiRuntime } from "./stage-agent-bundle.mjs";
+import {
+  stageAgentBundle,
+  stageAgentNodeRuntime,
+  stageAgentTuiRuntime,
+} from "./stage-agent-bundle.mjs";
 import {
   isSharpRequiredByComputerUse,
   stageSharpIntoBundledAgents,
@@ -438,6 +442,12 @@ async function stageBundle() {
   // Onyx 个人构建：补齐 TUI 运行时到 glm/node_modules，供「安装 onyx 命令」冷启动 TUI
   // （规格 specs/zcode-unified-distribution.md「Onyx desktop CLI runtime」）。
   await stageAgentTuiRuntime({ repoRoot, platformKey });
+  // Onyx 个人构建：随包独立 Node + glm/onyx 启动脚本（仅 BUNDLED_NODE_ARCHIVES 登记平台）。
+  await stageAgentNodeRuntime({
+    repoRoot,
+    platformKey,
+    cacheDir: resolve(repoRoot, "node_modules", ".cache", "zcode-node-dist"),
+  });
 }
 
 // Onyx 个人构建：TUI 收集器（stageAgentTuiRuntime → collectSeaTuiAssets）要求闭包内每个
