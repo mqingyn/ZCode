@@ -2145,6 +2145,10 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/host/sourceServerConnectionManager.ts]
     reason: Onyx fork 上游 sync（0a1fc56d 引入、b95ebaff 重写）未受管 desktop host 文件；fork 仅承载上游内容与机械改名，不接管模块。
+  - id: onyx-sync-source-server-probe
+    rule: unmanaged-new-file
+    paths: [packages/server/src/source-server/sourceServerProbe.ts]
+    reason: Onyx fork 上游 sync（0a1fc56d 段引入、v4.2.0 sync 82a618d4 重写）未受管 server 模块文件；准入豁免仅保原样引入，sync 再次更新即退出，fork 仅承载上游内容，不接管模块。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]
