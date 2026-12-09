@@ -34,6 +34,19 @@
 
 基线：上游 `a9fe401e chore: sync ZCode source v3.17.2` → 合并 v3.18.0 于 `70734bc7`（见下）。
 
+## TUI 运行时、随包 Node 与 onyx 命令安装（重实现，49dcc28d…c942e8c8）
+
+- 背景：另一台机器打包版 `onyx` 命令报 `Cannot find package '@zcode/tui'`（优化记录 #08，改动未提交）；本分支按记录第二代设计重实现，顺序：集成 TUI → 集成内部 Node → 帮助菜单安装命令。
+- 提交链：`49dcc28d` spec 节；`c423b5b0` tui-startup 品牌串（存量失败，修后 7/7）；`769371f9` TUI staging；`0ffa022c` 随包 Node 与 `glm/onyx`；`8c1af817` 菜单安装命令 + policy 例外；`0f4aadc8` 回归测试与注册；`c942e8c8` afterPack TUI 入口校验路径修正（首跑出包暴露：入口常量已含 `node_modules` 前缀，误叠在已以 node_modules 结尾的拷贝目标上成双前缀，首次出包中止）。
+- **TUI staging**（`769371f9`）：`stageAgentTuiRuntime` 复用 `collectSeaTuiAssets`（递归收集 workspace 依赖、src→dist 入口改写、平台原生包），按平台物化到 `glm/node_modules`；`buildTuiRuntime` 显式构建四件 dist（tui / model-option-map / session-control 走 pnpm build，`@zcode/shared` 源码导出无 build 脚本、tsc -p 编译），不依赖本机残留 dist（避坑清单 #3）；afterPack 显式拷贝 `glm/node_modules` 并校验 TUI 入口 `node_modules/@zcode/tui/dist/index.js`，缺失即中止出包——electron-builder 丢弃拷贝源顶层 node_modules、filter 无法覆盖（避坑清单 #2）；extraResources filter 同口径显式包含；资源根按 mac/win/linux 布局分别解析（一代硬编码 mac `.app`，跨平台隐患）。实测 staging：4918 文件 / 72MB，koffi.node / unsafe-pointer.node / libopentui.dylib 在位且 0755。
+- **随包 Node**（`0ffa022c`）：`stageAgentNodeRuntime` 自 `ZCODE_NODE_DIST_MIRROR`（默认 cdn.npmmirror.com/binaries/node，与 nodeDistMirror.ts 同约定）下载 v24.14.0（与 mise.toml 一致），固定 SHA-256（`a1a54f46…5dd3`）校验后解包，只保留 bin/node 与 LICENSE；写 `glm/onyx` 启动脚本（按自身位置解析 Node / zcode.cjs / builtin config，config 存在才设环境变量，应用移动后仍有效）；`BUNDLED_NODE_ARCHIVES` 仅登记 darwin-arm64，其他平台跳过、不生成启动脚本；afterPack 显式拷贝并设 0755；signIgnore 由整目录跳过改为前瞻正则，`glm/node_modules` 与 `glm/node-runtime` 随主 app 参与签名。
+  - 动因与实测对照：Electron 44.7.0（Node 24.21.0）as-node 受 V8 memory cage 限制，`unsafe-pointer` 的 `unsafeArrayBufferAt`（`napi_create_external_arraybuffer`）抛错；随包 Node 24.14.0 同调用通过（16 字节）。启动脚本端到端 `./onyx --version` → 0.18.0。
+- **菜单安装命令**（`8c1af817`）：`onyx-cli-command.mjs`（不依赖 Electron：薄指针内容、写入、PATH 识别；binDir 可注入——macOS 上 HOME 隔离不住应用用户目录，避坑清单 #7）+ `.d.mts` 声明；`installOnyxCliCommand.ts` 检查 `Resources/glm/onyx`、缺失提示先打包、成功提示安装位置与 PATH 行；菜单项仅 darwin 显示；命令 ID、zh/en 文案、handler 分发；policy 例外 `onyx-install-cli-command`（三文件）。薄指针 `exec '<app>/…/glm/onyx' "$@"`，不改 shell 配置与 PATH；移动/更新后重点菜单刷新。
+- **回归测试**（`0f4aadc8`）：`scripts/test/desktop-tui-runtime.test.mjs` 7 项（平台映射、平台门控、启动脚本内容、TUI 入口、薄指针与 quoting、写入与权限、PATH 识别），注册进 `test:engineering-tools`（52/52）。
+- 验证：typecheck 0 错误；lint 525 warnings / 0 errors（新文件零告警）；`architecture:check --changed` OK（例外生效）；engineering-tools 52/52；tui-startup 7/7。出包（`bundle:desktop`，`c942e8c8` 修正后全绿）：afterPack 两块通过（`glm/node_modules` TUI 安装、`glm/node-runtime` + `glm/onyx` launcher 安装，darwin-arm64）；.app 三件套在位（`node_modules/@zcode/tui/dist/index.js`、`node-runtime/bin/node` 0755、`onyx` 0755）且 builtin config 随包；pty 验收：`glm/onyx --version` → 0.18.4 exit 0，TUI 首帧完整渲染（banner + Build 框 + 模型行），无 `Cannot find package '@zcode/tui'`、无 `Failed to create external ArrayBuffer`；DMG `Onyx-4.2.0-mac-arm64.dmg` 278.5MB（4.0.0 为 230.1MB，+48.4MB ≈ 随包 Node 113.6MB + TUI 运行时，符合「变大但值得」预期）。
+- 已知限制：随包 Node 仅 darwin-arm64（加平台需登记 `BUNDLED_NODE_ARCHIVES` 并逐平台验证原生）；签名环境（`ZCODE_ENABLE_MAC_SIGN=1`）未验证；菜单完整 UI 点击路径未逐步验证。
+- 维护口径：`BUNDLED_NODE_VERSION` 与 sha256 随 mise.toml 和官方 SHASUMS 同步；`ZCODE_NODE_DIST_MIRROR` 与 nodeDistMirror.ts 同约定；规格节 `specs/zcode-unified-distribution.md`「Onyx desktop CLI runtime」；sync 重写 stage-agent-bundle.mjs / prepare-agent-node-bundle.mjs / electron-builder.config.js（afterPack、signIgnore、filter）或菜单链五文件时，先跑回归测试与门禁检查。
+
 ## 合并记录：v4.2.0（f5ddf5a4 / merge commit）
 
 - 分叉点 `a4b44451`（v4.0.0）→ 合并 `origin/main` = `82a618d4`（v4.2.0，单 sync commit）。
