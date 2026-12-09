@@ -104,7 +104,9 @@ test("native first paint precedes initialization and theme detection; ready opti
   try {
     await terminal.action(() => terminal.renderOnce());
     assert.equal(calls, 1);
-    assert.match(frameAtStartup, /Starting ZCode/);
+    // 修复原因：品牌清扫把 TUI 启动文案改为 "Starting Onyx..."（packages/i18n/src/locales/en-US.ts
+    // 的 starting），本正则未同步，干净分支上此项恒失败；三处断言一并改为 Onyx。
+    assert.match(frameAtStartup, /Starting Onyx/);
     assert.match(terminal.captureCharFrame(), /\/test\/workspace/);
     assert.doesNotMatch(terminal.captureCharFrame(), /Type a prompt/);
     await terminal.action(() =>
@@ -119,7 +121,7 @@ test("native first paint precedes initialization and theme detection; ready opti
         ],
       }),
     );
-    assert.doesNotMatch(terminal.captureCharFrame(), /Starting ZCode/);
+    assert.doesNotMatch(terminal.captureCharFrame(), /Starting Onyx/);
     assert.match(terminal.captureCharFrame(), /startup-model/);
     assert.match(terminal.captureCharFrame(), /personal \| high/);
     await terminal.action(() => terminal.mockInput.typeText("/startup"));
@@ -142,7 +144,7 @@ test("ready app owns Ctrl+C after the startup screen unmounts", async () => {
   try {
     await terminal.action(() => terminal.renderOnce());
     await terminal.action(() => startup.resolve({ loginRequired: false }));
-    assert.doesNotMatch(terminal.captureCharFrame(), /Starting ZCode/);
+    assert.doesNotMatch(terminal.captureCharFrame(), /Starting Onyx/);
     await terminal.action(() => terminal.mockInput.pressCtrlC());
     assert.equal(terminal.renderer.isDestroyed, false);
     await terminal.action(() => terminal.mockInput.pressCtrlC());
