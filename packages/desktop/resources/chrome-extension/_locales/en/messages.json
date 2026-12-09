@@ -1,0 +1,18 @@
+{
+  "extensionName": { "message": "Onyx Browser Bridge" },
+  "extensionDescription": {
+    "message": "Lets the Onyx desktop app control the Chrome tabs it opens, using this Chrome profile's sign-ins."
+  },
+  "popupTitle": { "message": "Onyx Browser Bridge" },
+  "statusConnected": { "message": "Connected to Onyx" },
+  "statusDisconnected": { "message": "Onyx is not running" },
+  "statusConnecting": { "message": "Looking for Onyx…" },
+  "controlledTabs": {
+    "message": "Tabs controlled by Onyx: $COUNT$",
+    "placeholders": { "count": { "content": "$1" } }
+  },
+  "popupHint": {
+    "message": "Onyx opens its tabs in a \"ZCode\" tab group. Chrome shows a debugging bar while Onyx controls a tab; click Cancel there to stop it."
+  },
+  "reconnect": { "message": "Reconnect" }
+}

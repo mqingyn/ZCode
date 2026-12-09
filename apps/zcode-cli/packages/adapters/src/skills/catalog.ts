@@ -40,7 +40,9 @@ import {
 } from "./index.js";
 import { findWorktreeRoot, resolveDefaultSkillRoots } from "./roots.js";
 
-const ZCODE_DIR = ".zcode";
+// 与 roots.ts 的扫描根对齐：Onyx 数据目录为 .onyx（v4.2.0 sync 审计发现的 v4.0.0 盲区，
+// 扫描根已用 .onyx 而 watch 边界仍指 .zcode，会导致用户目录技能变更不被感知）。
+const ZCODE_DIR = ".onyx";
 const AGENTS_DIR = ".agents";
 
 export interface SkillCatalogSourceOptions {
@@ -318,6 +320,11 @@ export function createSkillCatalogLoader(
         .map((root) => resolve(root.path)),
     );
     for (const directory of directories) pass.files.add(join(directory, SKILL_FILE_NAME));
+    // 修复前（2026-11-23）：skill 诊断只进快照，打开会话的主路径上没有任何日志，排查时查不到是哪个
+    // 条目读不了。走读取器的通道：只在快照被采纳时记录，并且只记上次采纳的结果里没有的条目。
+    // 这里是全部诊断码（扫描失败、读失败、frontmatter 问题等），不只是扫描失败。
+    for (const diagnostic of outcome.diagnostics)
+      pass.warnings.push(["Skill catalog diagnostic", { ...diagnostic }]);
     return {
       outcome,
       files: pass.files,

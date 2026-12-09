@@ -1,0 +1,18 @@
+{
+  "extensionName": { "message": "Onyx 浏览器连接器" },
+  "extensionDescription": {
+    "message": "让 Onyx 桌面端操作它打开的 Chrome 标签页，并沿用当前 Chrome 用户的登录状态。"
+  },
+  "popupTitle": { "message": "Onyx 浏览器连接器" },
+  "statusConnected": { "message": "已连接 Onyx" },
+  "statusDisconnected": { "message": "Onyx 未运行" },
+  "statusConnecting": { "message": "正在寻找 Onyx…" },
+  "controlledTabs": {
+    "message": "Onyx 正在控制的标签页：$COUNT$",
+    "placeholders": { "count": { "content": "$1" } }
+  },
+  "popupHint": {
+    "message": "Onyx 把它打开的标签页放进「Onyx」分组。Onyx 控制标签页时，Chrome 会显示调试提示栏；点其中的「取消」即可停止。"
+  },
+  "reconnect": { "message": "重新连接" }
+}
