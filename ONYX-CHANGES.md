@@ -34,6 +34,27 @@
 
 基线：上游 `a9fe401e chore: sync ZCode source v3.17.2` → 合并 v3.18.0 于 `70734bc7`（见下）。
 
+## 合并记录：v4.2.0（f5ddf5a4 / merge commit）
+
+- 分叉点 `a4b44451`（v4.0.0）→ 合并 `origin/main` = `82a618d4`（v4.2.0，单 sync commit）。
+- 规模：1315 文件（+137k/−14.7k）；冲突 13 处，全为内容冲突：
+  - `paths.ts`：上游以 receipt 化数据目录迁移系统取代旧 `copyDataDirectory`，取上游侧整块，再全文件扫 `.zcode` 字面量（含冲突块外新区）；
+  - `settingService.ts`：上游收口局部 `bootstrapSettingsFile()`，取上游 + 函数内 `.zcode`→`.onyx`；
+  - `exportLogs.ts`：上游给 rollout 归档加 `contentPolicy: "model-io"`，叠我方 `.onyx/cli/rollout` 前缀；
+  - `zcodeAgentService.ts`：上游 `resolveDynamicWorkflowSessionFlags` 加 client 参数，叠我方 "Onyx Protocol" 跨进程文案；
+  - `WelcomeScreen.tsx`：我方 `ONYX_HIDE_OAUTH_LOGIN` 门控 + 上游新增 loginRegion 注释行；
+  - `conversationProjectionStore.ts`：上游删除 `RUNTIME_RECYCLED_ERROR` 及消费侧，接受删除；
+  - `ConversationShareManagePage.tsx`：上游把 `MANAGE_COPY`/`ManageCopy` 抽到新 `manageCopy.ts`，接受本地块删除；
+  - `architecture-policy.yaml`：exceptions 列表两侧新增双保留 + acceptedUpstreamCommits 登记；
+  - i18n 5 包：`error.*` 键并集套 Onyx 值（`local-only` 上游移除、`source-offline` 新增）、上游新 `manage.*` 组、push 文案取上游无品牌词重写、`settings.browser.*` 新块（desktopOnly 取我方值）。
+- **新教训**：
+  1. **i18n 多行条目**：ru-RU `desktopOnly` 键值分两行、键落在冲突块上方公共上下文——按属性行过滤的「minus」规则留下孤儿值行（TS1005，oxlint 解析错误）。解冲突必查条目单/双行形态，typecheck 兜底。
+  2. **上游删除/抽取 vs 我方值清扫**：同一块「上游删、我方扫过值」时，正解常是接受上游删除并扫新位置（`manageCopy.ts`），而非保本地块。
+- **sync 审计收敛（同提交内）**：5 新语言包 es/hi/id/pt/tr（整文件扫裸词 ZCode 与值内 `.zcode` 路径；键为小写契约不动；`.zcodeignore`→`.onyxignore` 单列）；`manageCopy.ts` 品牌词；chrome-extension 簇（`_locales` en/zh_CN、service-worker 字符串、backend/connection/descriptor 字符串；注释与 wire 保留）；`skills/catalog.ts` `ZCODE_DIR` `.zcode`→`.onyx`（v4.0.0 盲区：roots.ts 扫描根已 .onyx、watch 边界错位）。
+- **路线冲突复核（a4b44451..82a618d4，Explore 深查）**：无绕开门控的新出站——telemetry/ARMS 端点构建期缺省关（`ZCODE_TELEMETRY_REPORT_ENDPOINT` 空直接 return）；autoUpdater 检查 `ZCODE_AUTO_UPDATE_ENABLED` 缺省 false（delta 仅加固 Windows 验签，manifest 走死端口）；official-command-endpoint / feedback / clientConfig / server-update 全走死端口 origin；加油包业务读双门控（业务登录 token + `clientConfig.codingPlanBoosterPack`，未登录抛错不出网）；`zai-business-token-cache` 删除无残留（exchange 仅显式 z.ai OAuth 登录触发，已熔断）。**用户决策**：Google/OpenCode-Google 模板保持模板选择器可见（opt-in、纯 api-key、与既有第三方模板同待遇）；加油包链路保持现状（双门控有效，不加硬门控）。
+- **门禁例外**：`sourceServerProbe.ts`——0a1fc56d 段引入、v4.2.0 sync 再重写；准入豁免仅保原样引入（upstream-admission.mjs「首次推送后不再是新增路径，后续编辑仍须退出存量准入」），sync 更新即把它弹回 required，按 `sourceServerConnectionManager` 先例登记 `onyx-sync-source-server-probe`。**教训：sync 重写旧文件必触此例外**；后续每次 sync 后先跑 `pnpm architecture:check --changed` 暴露。
+- 验证：pnpm install（chokidar patch）/ typecheck 0 错误 / lint 525 warnings 0 errors（share page deps warning 来自上游，文件与 origin/main 逐字节一致）/ 复查命令组全过 / `pnpm architecture:check --changed` OK。
+
 ## 合并记录：v4.0.0（78caa6ce / merge commit）
 
 - 分叉点 `b95ebaff`（v3.18.0）→ 合并 `origin/main` = `a4b44451`（v4.0.0，含 v3.18.1、v3.18.2）。

@@ -77,6 +77,8 @@ cp -a ~/.zcode/v2 ~/.onyx/ && rm -f ~/.onyx/v2/credentials.json
 - `appId` 变更后 macOS 视为全新应用，首次运行需重新授予系统权限。
 - 与官方 ZCode App 可并存：数据目录（`~/.onyx` vs `~/.zcode`）、Electron userData、项目级 `.onyx/` vs `.zcode/` 全部隔离。
 - 测试文件未随路径改名（个人构建以 typecheck/lint 为门禁，不跑全量测试）。
+- v4.2.0 合并（f5ddf5a4）路线复核：telemetry/autoUpdater/chrome-extension 等上游新能力在 Onyx 均无默认出站（构建期缺省关或走死端口）；用户决策——Google/OpenCode-Google 供应商模板保持模板选择器可见（opt-in、纯 api-key）；加油包链路（api.z.ai 业务读 + StatusCards 卡片）保持现状，双门控（登录熔断 + 死端口）下不触发。
+- v4.2.0 同步后数据目录迁移由上游 receipt 化迁移系统接管（`paths.ts`），首次启动自动 `~/.zcode`→`~/.onyx` 收敛；门禁例外 `onyx-sync-source-server-probe` 需在每次 sync 重写该文件后重新登记。
 
 ## 八、同步后重放
 
