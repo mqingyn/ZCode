@@ -782,7 +782,10 @@ export default {
       const targetNodeModules = join(packagedResourcesRoot, "glm", "node_modules");
       rmSync(targetNodeModules, { force: true, recursive: true });
       cpSync(stagedNodeModules, targetNodeModules, { recursive: true });
-      const tuiEntry = join(targetNodeModules, ...AGENT_TUI_ENTRY_RELATIVE.split("/"));
+      // AGENT_TUI_ENTRY_RELATIVE 相对 glm 目录（自带 node_modules 前缀，与 stageAgentTuiRuntime
+      // 的校验同源）；从资源根取路径，不再叠在 targetNodeModules 上——否则前缀叠成
+      // node_modules/node_modules（首次出包即在此中止）。
+      const tuiEntry = join(packagedResourcesRoot, "glm", ...AGENT_TUI_ENTRY_RELATIVE.split("/"));
       if (!existsSync(tuiEntry)) {
         throw new Error(`[afterPack] TUI entry missing in packaged app: ${tuiEntry}`);
       }
