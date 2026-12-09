@@ -10,7 +10,10 @@
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
 import { stageCredentialKeyring } from "../../../scripts/stage-credential-keyring.mjs";
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmod, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/zcode-cli/packages/cli/dist/zcode.cjs";
 
@@ -91,4 +94,67 @@ export async function stageAgentBundle({ repoRoot, platformKey, log = console.lo
   });
   log(`[stage:agent-bundle] staged ${stagedBundlePath}`);
   return { stagedBundlePath, stagedMetaPath };
+}
+
+// ============================================================
+// Onyx 个人构建：TUI 运行时暂存（规格 specs/zcode-unified-distribution.md
+// 「Onyx desktop CLI runtime」）。官方桌面只以 app-server 模式运行 agent（不加载
+// @zcode/tui），上游刻意不打包 TUI；Onyx 的 CLI 安装特性需要它，复用 SEA 发行包的
+// 收集器 collectSeaTuiAssets（递归收集 workspace 依赖、src→dist 入口改写、平台原生包）
+// 按宿主平台补齐。文件落在 extraResources（Resources/glm/），不进 app.asar，
+// native 门禁只扫 asar，无冲突。
+// ============================================================
+
+export const AGENT_TUI_ENTRY_RELATIVE = "node_modules/@zcode/tui/dist/index.js";
+
+/** @zcode/tui 的编译产物入口（收集器要求 workspace 包有 dist）。 */
+export const AGENT_TUI_DIST_RELATIVE = "apps/zcode-cli/packages/tui/dist/index.js";
+
+/** 桌面 platformKey（darwin/linux/win32-…）→ SEA target（darwin/linux/win-…）。 */
+export function seaTargetFromPlatformKey(platformKey) {
+  const [os, arch] = platformKey.split("-");
+  return `${os === "win32" ? "win" : os}-${arch}`;
+}
+
+/** glm 目录下 TUI 运行时入口的相对路径；afterPack 校验用。 */
+export function resolveStagedTuiEntryRelative() {
+  return AGENT_TUI_ENTRY_RELATIVE;
+}
+
+export async function stageAgentTuiRuntime({ repoRoot, platformKey, log = console.log }) {
+  const { glmDir } = resolveAgentBundlePaths({ repoRoot, platformKey });
+  const tuiDist = resolve(repoRoot, AGENT_TUI_DIST_RELATIVE);
+  if (!existsSync(tuiDist)) {
+    throw new Error(
+      `[stage:tui] @zcode/tui dist 缺失，请先构建（Onyx CLI 安装特性依赖 TUI 运行时）：${tuiDist}`,
+    );
+  }
+
+  const { collectSeaTuiAssets, seaTuiAssetPrefix } = await import(
+    pathToFileURL(resolve(repoRoot, "apps/zcode-cli/packages/cli/scripts/sea-tui-assets.mjs")).href
+  );
+  const stagingDirectory = await mkdtemp(resolve(tmpdir(), "onyx-tui-stage-"));
+  try {
+    const { assets, manifest } = await collectSeaTuiAssets({
+      root: resolve(repoRoot, "apps/zcode-cli"),
+      stagingDirectory,
+      target: seaTargetFromPlatformKey(platformKey),
+    });
+    for (const file of manifest.files) {
+      const source = assets[`${seaTuiAssetPrefix}${file.path}`];
+      if (!source) continue;
+      const destination = resolve(glmDir, file.path);
+      await mkdir(dirname(destination), { recursive: true });
+      await cp(source, destination);
+      if (file.mode !== undefined) await chmod(destination, file.mode);
+    }
+    // 缺失即中止：不产出启动即报错的安装包（规格 Acceptance 1）。
+    const stagedEntry = resolve(glmDir, AGENT_TUI_ENTRY_RELATIVE);
+    if (!existsSync(stagedEntry)) {
+      throw new Error(`[stage:tui] staged TUI entry missing: ${stagedEntry}`);
+    }
+    log(`[stage:tui] ${manifest.files.length} TUI runtime files staged into glm/node_modules`);
+  } finally {
+    await rm(stagingDirectory, { recursive: true, force: true });
+  }
 }

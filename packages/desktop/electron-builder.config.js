@@ -22,6 +22,7 @@ import {
 import { cleanupPackagedSourcemaps } from "./scripts/packaged-sourcemap-cleanup.mjs";
 import { pruneIncompatiblePlatformPackages } from "./scripts/packaged-platform-dependency-prune.mjs";
 import { getTargetPlatform } from "./scripts/target-platform.mjs";
+import { AGENT_TUI_ENTRY_RELATIVE } from "./scripts/stage-agent-bundle.mjs";
 import { buildAttachmentFileAssociations } from "./scripts/attachment-file-associations.mjs";
 import {
   resolveDesktopArtifactSuffix,
@@ -756,6 +757,36 @@ export default {
     await stageElectronNotices(extractedLicenseRoot, resources, framework.version);
   },
   afterPack: async (context) => {
+    // Onyx 个人构建：extraResources 会忽略被复制目录顶层的 node_modules（filter 无法覆盖该内置忽略），
+    // 在 afterPack 直接把 staged 的 glm/node_modules（TUI 运行时）拷进产物——afterPack 位于
+    // zip/DMG 出包之前，产物必然包含；TUI 入口缺失即中止，不产出启动即报错的安装包。
+    // 见 stage-agent-bundle.mjs 的 stageAgentTuiRuntime。mac 与 win/linux 的资源根布局不同，分别解析。
+    runTimedSync("afterPack:install-glm-tui-node-modules", () => {
+      const stagedNodeModules = resolve(
+        desktopPackageRoot,
+        `bundled-agents/${targetPlatform.key}/glm/node_modules`,
+      );
+      if (!existsSync(stagedNodeModules)) {
+        throw new Error(`[afterPack] glm/node_modules (TUI runtime) missing: ${stagedNodeModules}`);
+      }
+      const resourcesRoot =
+        context.electronPlatformName === "darwin"
+          ? join(
+              context.appOutDir,
+              `${desktopProductIdentity.productName}.app`,
+              "Contents",
+              "Resources",
+            )
+          : join(context.appOutDir, "resources");
+      const targetNodeModules = join(resourcesRoot, "glm", "node_modules");
+      rmSync(targetNodeModules, { force: true, recursive: true });
+      cpSync(stagedNodeModules, targetNodeModules, { recursive: true });
+      const tuiEntry = join(targetNodeModules, ...AGENT_TUI_ENTRY_RELATIVE.split("/"));
+      if (!existsSync(tuiEntry)) {
+        throw new Error(`[afterPack] TUI entry missing in packaged app: ${tuiEntry}`);
+      }
+      console.log(`[afterPack] glm/node_modules (TUI runtime) installed -> ${targetNodeModules}`);
+    });
     const actualWindowsTarget =
       context.electronPlatformName === "win32"
         ? resolveElectronBuilderWindowsTarget({
@@ -966,7 +997,16 @@ export default {
       // 不再随包内置独立 Node 二进制。远端 SSH/WSL 仍走原生二进制（无 Electron）。
       from: `bundled-agents/${targetPlatform.key}/glm`,
       to: "glm",
-      filter: ["**/*", "!**/*.map"],
+      // Onyx 个人构建：glm/node_modules（TUI 运行时）必须显式包含——extraResources 默认忽略
+      // 被复制目录顶层的 node_modules（嵌套的不管）；afterPack 再兜底拷贝一次
+      // （afterPack:install-glm-tui-node-modules），两处同口径。
+      filter: [
+        "**/*",
+        "!**/*.map",
+        "node_modules/**",
+        "!node_modules/**/.bin/**",
+        "!node_modules/**/node_modules/**/*.map",
+      ],
     },
     {
       // agent shell 之前完全依赖宿主系统 PATH，GUI 启动时经常拿不到用户自己装的 rg。

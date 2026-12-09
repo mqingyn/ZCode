@@ -17,7 +17,7 @@ import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../../../scripts/spawn-command.mjs";
-import { stageAgentBundle } from "./stage-agent-bundle.mjs";
+import { stageAgentBundle, stageAgentTuiRuntime } from "./stage-agent-bundle.mjs";
 import {
   isSharpRequiredByComputerUse,
   stageSharpIntoBundledAgents,
@@ -435,6 +435,31 @@ async function stageBundle() {
   // 实现已抽到 stage-agent-bundle.mjs：dev 链（scripts/build-desktop-agent-cli.mjs）
   // 必须用同一份，否则 dev 会继续跑上一次打包留下的陈旧 agent。
   await stageAgentBundle({ repoRoot, platformKey });
+  // Onyx 个人构建：补齐 TUI 运行时到 glm/node_modules，供「安装 onyx 命令」冷启动 TUI
+  // （规格 specs/zcode-unified-distribution.md「Onyx desktop CLI runtime」）。
+  await stageAgentTuiRuntime({ repoRoot, platformKey });
+}
+
+// Onyx 个人构建：TUI 收集器（stageAgentTuiRuntime → collectSeaTuiAssets）要求闭包内每个
+// workspace 包都有编译产物 dist，干净环境下以下包没有：tui / model-option-map /
+// session-control 有 build 脚本；@zcode/shared 以源码形式导出、无 build 脚本，用它自己的
+// tsconfig 编译一次。不依赖本机 typecheck 残留的 dist——干净检出会第一次打包就失败
+// （避坑清单：不要依赖本机残留的编译产物）。
+function buildTuiRuntime() {
+  for (const args of [
+    ["--dir", "apps/zcode-cli", "--filter", "@zcode/tui", "build"],
+    ["--filter", "@zcode/model-option-map", "build"],
+    ["--filter", "@zcode/session-control", "build"],
+  ]) {
+    console.log(`[prepare:agent-bundle] building TUI runtime dist: pnpm ${args.join(" ")} ...`);
+    runCommand("pnpm", args, { cwd: repoRoot, env: pnpmRunEnv });
+  }
+  console.log("[prepare:agent-bundle] building TUI runtime dist: @zcode/shared (tsc -p) ...");
+  runCommand(
+    process.execPath,
+    [resolve(repoRoot, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.json"],
+    { cwd: resolve(repoRoot, "packages", "shared"), env: process.env },
+  );
 }
 
 function stageOfficialPlugins() {
@@ -558,6 +583,7 @@ function stageKoffiForCuaPlugin() {
 // 必须先构建 CLI 依赖，再构建官方插件；开发机残留的 dist 曾掩盖这个顺序问题。
 buildCliBundle();
 buildOfficialPluginRuntimes();
+buildTuiRuntime();
 await stageBundle();
 stageOfficialPlugins();
 stageBundledSkillPack();
