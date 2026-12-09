@@ -46,6 +46,7 @@
 - 验证：typecheck 0 错误；lint 525 warnings / 0 errors（新文件零告警）；`architecture:check --changed` OK（例外生效）；engineering-tools 52/52；tui-startup 7/7。出包（`bundle:desktop`，`c942e8c8` 修正后全绿）：afterPack 两块通过（`glm/node_modules` TUI 安装、`glm/node-runtime` + `glm/onyx` launcher 安装，darwin-arm64）；.app 三件套在位（`node_modules/@zcode/tui/dist/index.js`、`node-runtime/bin/node` 0755、`onyx` 0755）且 builtin config 随包；pty 验收：`glm/onyx --version` → 0.18.4 exit 0，TUI 首帧完整渲染（banner + Build 框 + 模型行），无 `Cannot find package '@zcode/tui'`、无 `Failed to create external ArrayBuffer`；DMG `Onyx-4.2.0-mac-arm64.dmg` 278.5MB（4.0.0 为 230.1MB，+48.4MB ≈ 随包 Node 113.6MB + TUI 运行时，符合「变大但值得」预期）。
 - 已知限制：随包 Node 仅 darwin-arm64（加平台需登记 `BUNDLED_NODE_ARCHIVES` 并逐平台验证原生）；签名环境（`ZCODE_ENABLE_MAC_SIGN=1`）未验证；菜单完整 UI 点击路径未逐步验证。
 - 维护口径：`BUNDLED_NODE_VERSION` 与 sha256 随 mise.toml 和官方 SHASUMS 同步；`ZCODE_NODE_DIST_MIRROR` 与 nodeDistMirror.ts 同约定；规格节 `specs/zcode-unified-distribution.md`「Onyx desktop CLI runtime」；sync 重写 stage-agent-bundle.mjs / prepare-agent-node-bundle.mjs / electron-builder.config.js（afterPack、signIgnore、filter）或菜单链五文件时，先跑回归测试与门禁检查。
+- 发布：`v1.4200`（2026-12-09，annotated tag → `00f339fc`；GitHub release 挂 `Onyx-4.2.0-mac-arm64.dmg` 278.5MB）。发布号方案沿先例：`v1.XYZW` ↔ 内部版本 `X.Y.Z`（内部版本跟随上游，发布号由 tag 承载；同内部版本多次发布时末位进位，如 v1.4000/v1.4001）。tag 首推注意：pre-push 的 `test:engineering:affected` 在 tag 推送时把基线解析到不存在的 `origin/staging` 而 exit 2（分支推送正常）——同提交分支门禁通过后用 `--no-verify` 推 tag，或设 `ZCODE_PRE_PUSH_BASE`。
 
 ## 合并记录：v4.2.0（f5ddf5a4 / merge commit）
 
