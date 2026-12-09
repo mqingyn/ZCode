@@ -2149,6 +2149,13 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/server/src/source-server/sourceServerProbe.ts]
     reason: Onyx fork 上游 sync（0a1fc56d 段引入、v4.2.0 sync 82a618d4 重写）未受管 server 模块文件；准入豁免仅保原样引入，sync 再次更新即退出，fork 仅承载上游内容，不接管模块。
+  - id: onyx-install-cli-command
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/installOnyxCliCommand.ts
+      - packages/desktop/scripts/onyx-cli-command.mjs
+      - packages/desktop/scripts/onyx-cli-command.d.mts
+    reason: Onyx 个人构建 CLI 安装链（帮助菜单「安装 onyx 命令行工具」）——主进程 handler 与不依赖 Electron 的命令模块（薄指针写入与 PATH 识别，工程测试直验）；desktop 主进程目录与 scripts 目录均未登记模块，按惯例登记这三个文件，不接管整个模块。规格见 specs/zcode-unified-distribution.md「Onyx desktop CLI runtime」。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]
